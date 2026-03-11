@@ -1,0 +1,3 @@
+[submodule "amplifierd"]
+	path = amplifierd
+	url = https://github.com/microsoft/amplifierd
