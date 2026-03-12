@@ -1,6 +1,3 @@
 [submodule "amplifierd"]
 	path = amplifierd
 	url = https://github.com/microsoft/amplifierd
-[submodule "amplifier-app-cli"]
-	path = amplifier-app-cli
-	url = https://github.com/microsoft/amplifier-app-cli
