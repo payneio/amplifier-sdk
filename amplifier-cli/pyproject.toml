@@ -23,6 +23,9 @@ amplifier = "amplifier_cli.main:main"
 [tool.uv]
 package = true
 
+[tool.uv.sources]
+amplifier-lib = { git = "https://github.com/microsoft/amplifier-lib", branch = "main" }
+
 [tool.hatch.build.targets.wheel]
 packages = ["amplifier_cli"]
 

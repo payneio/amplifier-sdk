@@ -5,7 +5,7 @@ description = "Amplifier SDK workspace"
 requires-python = ">=3.12"
 
 [tool.uv.workspace]
-members = ["amplifierd", "amplifier-lib", "amplifier-cli"]
+members = ["amplifierd", "amplifier-cli"]
 
 [tool.uv.sources]
-amplifier-lib = { workspace = true }
+amplifier-lib = { git = "https://github.com/microsoft/amplifier-lib", branch = "main" }
