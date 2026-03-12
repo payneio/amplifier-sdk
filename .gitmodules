@@ -1,3 +1,6 @@
 [submodule "amplifierd"]
 	path = amplifierd
 	url = https://github.com/microsoft/amplifierd
+[submodule "amplifier-lib"]
+	path = amplifier-lib
+	url = https://github.com/microsoft/amplifier-lib.git
