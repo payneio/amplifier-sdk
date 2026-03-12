@@ -44,6 +44,9 @@ class FoundationGitSource:
 
     Uses foundation's GitSourceHandler which creates new-format cache directories:
     {repo-name}-{hash}/ instead of the legacy {hash}/{ref}/ format.
+
+    Prefer :meth:`async_resolve` when called from an ``async`` context to
+    avoid spawning a throwaway thread per resolution.
     """
 
     def __init__(self, uri: str) -> None:
@@ -56,12 +59,34 @@ class FoundationGitSource:
         self._cache_dir = get_amplifier_home() / "cache"
         self._resolver = SimpleSourceResolver(cache_dir=self._cache_dir)
 
+    async def async_resolve(self) -> Path:
+        """Resolve to cached git repository path (native async).
+
+        Returns:
+            Path to cached module directory.
+
+        Raises:
+            ModuleResolutionError: Clone/resolution failed.
+        """
+        from amplifier_lib.exceptions import BundleNotFoundError
+
+        try:
+            result = await self._resolver.resolve(self.uri)
+            return result.active_path
+        except BundleNotFoundError as e:
+            raise ModuleResolutionError(str(e)) from e
+
     def resolve(self) -> Path:
         """Resolve to cached git repository path (sync wrapper).
 
         Uses foundation's async resolver wrapped in sync for kernel compatibility.
         Handles both sync and async contexts safely by running in a separate thread
         when called from within an async context.
+
+        .. note::
+
+           Prefer :meth:`async_resolve` from ``async`` code to avoid creating
+           a throwaway thread on every call.
 
         Returns:
             Path to cached module directory.
@@ -390,6 +415,32 @@ class FoundationSettingsResolver:
             f"  - Install package: uv pip install <package-name>"
         )
 
+    async def async_resolve(
+        self, module_id: str, source_hint: str | None = None
+    ) -> Path:
+        """Resolve module through 6-layer fallback (native async).
+
+        Same resolution strategy as :meth:`resolve`, but when the result
+        is a :class:`FoundationGitSource` the underlying async resolver is
+        called directly — avoiding the per-call ``ThreadPoolExecutor``
+        overhead of the synchronous path.
+
+        Args:
+            module_id: Module identifier (e.g., ``"provider-anthropic"``).
+            source_hint: Optional source URI hint.
+
+        Returns:
+            Local ``Path`` to the resolved module directory.
+
+        Raises:
+            ModuleResolutionError: Module not found in any layer.
+        """
+        source, _layer = self.resolve_with_layer(module_id, source_hint)
+        if isinstance(source, FoundationGitSource):
+            return await source.async_resolve()
+        # File and package sources are purely local — no async needed.
+        return source.resolve()
+
     def get_module_source(self, module_id: str) -> str | None:
         """Get module source URI as string.
 
@@ -500,6 +551,56 @@ class AppModuleResolver:
                 pass  # Fall through to error
 
         # Neither worked - raise informative error
+        available = list(getattr(self._bundle, "_paths", {}).keys())
+        raise ModuleNotFoundError(
+            f"Module '{module_id}' not found in bundle or user settings. "
+            f"Bundle contains: {available}. "
+            f"Ensure the module is included in the bundle or configure a provider in settings."
+        )
+
+    async def async_resolve(
+        self, module_id: str, source_hint: Any = None, profile_hint: Any = None
+    ) -> Any:
+        """Resolve module ID with fallback policy (native async).
+
+        Same policy as :meth:`resolve` but uses the async path for git
+        sources, eliminating per-call thread creation.
+
+        Args:
+            module_id: Module identifier (e.g., ``"provider-anthropic"``).
+            source_hint: Optional hint for resolution.
+            profile_hint: DEPRECATED — use *source_hint*.
+
+        Returns:
+            Module source.
+
+        Raises:
+            ModuleNotFoundError: If module not found in bundle or settings.
+        """
+        hint = profile_hint if profile_hint is not None else source_hint
+
+        # Try bundle first (primary source) — async path
+        try:
+            return await self._bundle.async_resolve(module_id, hint)
+        except (ModuleNotFoundError, AttributeError):
+            pass  # Fall through to settings resolver
+
+        # Try settings resolver (async fallback)
+        if self._settings is not None:
+            try:
+                if hasattr(self._settings, "async_resolve"):
+                    path = await self._settings.async_resolve(module_id, hint)
+                    logger.debug(
+                        "Resolved '%s' from async settings fallback", module_id
+                    )
+                    return path
+                result = self._settings.resolve(module_id, hint)
+                logger.debug("Resolved '%s' from settings fallback", module_id)
+                return result
+            except Exception as e:
+                logger.debug("Settings fallback failed for '%s': %s", module_id, e)
+
+        # Neither worked
         available = list(getattr(self._bundle, "_paths", {}).keys())
         raise ModuleNotFoundError(
             f"Module '{module_id}' not found in bundle or user settings. "

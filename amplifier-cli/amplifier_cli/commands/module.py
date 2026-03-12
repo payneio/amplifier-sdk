@@ -229,12 +229,12 @@ def module_add(module_id: str, source: str | None, scope_flag: str | None):
 
     # Download the module if it's a git source
     if source and source.startswith("git+"):
-        from amplifier_cli.lib.sources_compat import GitSource
+        from amplifier_lib.sources import SimpleSourceResolver
 
         console.print("  Downloading module...", end="")
         try:
-            git_source = GitSource.from_uri(source)
-            git_source.resolve()  # Downloads to cache
+            resolver = SimpleSourceResolver()
+            asyncio.get_event_loop().run_until_complete(resolver.resolve(source))
             console.print(" [green]✓[/green]")
         except Exception as e:
             console.print(" [yellow]⚠[/yellow]")
@@ -320,9 +320,9 @@ def _get_bundle_modules(bundle_name: str) -> list[dict[str, Any]]:
 def _get_local_override_names() -> set[str]:
     """Get names of modules that have local source overrides.
 
-    These modules use FileSource and should take precedence over cached versions.
+    These modules use FoundationFileSource and should take precedence over cached versions.
     """
-    from amplifier_cli.lib.sources_compat import FileSource
+    from amplifier_cli.lib.bundle_loader.resolvers import FoundationFileSource
 
     resolver = create_foundation_resolver()
     local_names: set[str] = set()
@@ -333,7 +333,7 @@ def _get_local_override_names() -> set[str]:
     for module in scan_cached_modules():
         try:
             source, _layer = resolver.resolve_with_layer(module.module_id)
-            if isinstance(source, FileSource):
+            if isinstance(source, FoundationFileSource):
                 local_names.add(module.module_id)
         except Exception:
             pass

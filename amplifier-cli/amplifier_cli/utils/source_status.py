@@ -9,7 +9,6 @@ import logging
 import re
 import subprocess
 from dataclasses import dataclass
-from dataclasses import field
 from pathlib import Path
 
 import httpx  # Fail fast if missing - required for GitHub Atom feeds
@@ -103,8 +102,8 @@ async def check_all_sources(
     Returns:
         UpdateReport with all source statuses
     """
-    from amplifier_cli.lib.sources_compat import FileSource
-    from amplifier_cli.lib.sources_compat import GitSource
+    from amplifier_cli.lib.bundle_loader.resolvers import FoundationFileSource
+    from amplifier_cli.lib.bundle_loader.resolvers import FoundationGitSource
 
     # Get all sources to check
     all_sources = await _get_all_sources_to_check(client)
@@ -118,11 +117,11 @@ async def check_all_sources(
         layer = source_info["layer"]
 
         try:
-            if isinstance(source, FileSource):
+            if isinstance(source, FoundationFileSource):
                 status = await _check_file_source(client, source, name, layer)
                 local_statuses.append(status)
 
-            elif isinstance(source, GitSource):
+            elif isinstance(source, FoundationGitSource):
                 status = await _check_git_source(
                     client, source, name, layer, force=force
                 )
@@ -246,11 +245,13 @@ async def _check_git_source(
 ) -> CachedGitStatus | None:
     """Check cached git source for updates.
 
-    Compares cached SHA with remote SHA.
+    Compares cached SHA with remote SHA using amplifier-lib's
+    ``GitSourceHandler`` cache format (``{repo}-{hash}/`` with
+    ``.amplifier_cache_meta.json``).
 
     Args:
         client: Shared httpx client for all HTTP requests
-        source: GitSource to check
+        source: FoundationGitSource to check (has ``.uri`` attribute)
         name: Module name
         layer: Resolution layer
         force: When True, mark as needing update even if SHAs match
@@ -258,40 +259,46 @@ async def _check_git_source(
     Returns:
         CachedGitStatus or None if not cached
     """
+    from amplifier_lib.paths import get_amplifier_home
+    from amplifier_lib.sources.git import CACHE_METADATA_FILE, GitSourceHandler
+    from amplifier_lib.sources.uri import parse_uri
 
-    # Get cache path
-    cache_key = source._get_cache_key() if hasattr(source, "_get_cache_key") else None
-    cache_path = source.cache_dir / cache_key / source.ref if cache_key else None
+    uri = getattr(source, "uri", None)
+    if not uri:
+        return None
 
-    if not cache_path or not cache_path.exists():
+    parsed = parse_uri(uri)
+    handler = GitSourceHandler()
+    if not handler.can_handle(parsed):
+        return None
+
+    cache_dir = get_amplifier_home() / "cache"
+    cache_path = handler._get_cache_path(parsed, cache_dir)
+    if not cache_path.exists():
         return None  # Not cached yet
 
-    # Read cache metadata
-    metadata_file = cache_path / ".amplifier_cache_metadata.json"
-
+    # Read cache metadata (new format)
+    metadata_file = cache_path / CACHE_METADATA_FILE
     if not metadata_file.exists():
-        return None  # No metadata
+        return None
 
     try:
         metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
 
-        # Skip immutable refs
-        if not metadata.get("is_mutable", True):
-            return None
-
-        cached_sha = metadata.get("sha")
-        if not cached_sha:
+        cached_sha = metadata.get("commit")
+        ref = metadata.get("ref", parsed.ref or "HEAD")
+        git_url = metadata.get("git_url", "")
+        if not cached_sha or not git_url:
             return None
 
         # Check remote
-        remote_sha = await _get_github_commit_sha(client, source.url, source.ref)
+        remote_sha = await _get_github_commit_sha(client, git_url, ref)
 
-        # Return ALL cached sources (not just those with updates)
         has_update = (remote_sha != cached_sha) or force
         return CachedGitStatus(
             name=name,
-            url=source.url,
-            ref=source.ref,
+            url=git_url,
+            ref=ref,
             layer=layer,
             cached_sha=cached_sha[:7],
             remote_sha=remote_sha[:7],
