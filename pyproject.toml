@@ -5,7 +5,7 @@ description = "Amplifier SDK workspace"
 requires-python = ">=3.12"
 
 [tool.uv.workspace]
-members = ["amplifierd", "amplifier-lib"]
+members = ["amplifierd", "amplifier-lib", "amplifier-cli"]
 
 [tool.uv.sources]
 amplifier-lib = { workspace = true }

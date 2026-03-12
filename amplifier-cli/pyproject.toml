@@ -1,0 +1,39 @@
+[project]
+name = "amplifier-cli"
+version = "0.1.0"
+description = "Amplifier CLI application"
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "click>=8.1.0",
+    "rich>=13.0.0",
+    "pygments>=2.13.0",
+    "pydantic>=2.0.0",
+    "amplifier-core>=1.1.1",
+    "amplifier-lib",
+    "pyyaml>=6.0.3",
+    "prompt-toolkit>=3.0.52",
+    "httpx[socks]>=0.28.1",
+]
+
+[project.scripts]
+amplifier = "amplifier_cli.main:main"
+
+[tool.uv]
+package = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["amplifier_cli"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8.4.2", "pytest-asyncio>=0.24.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--import-mode=importlib"
+asyncio_mode = "strict"

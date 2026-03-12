@@ -39,6 +39,80 @@ def count_turns(messages: list[dict[str, Any]]) -> int:
     return len(get_turn_boundaries(messages))
 
 
+def get_turn_summary(
+    messages: list[dict[str, Any]],
+    turn: int,
+    *,
+    max_length: int = 100,
+) -> dict[str, Any]:
+    """Get a summary of a specific turn for display purposes.
+
+    Args:
+        messages: Full conversation message list.
+        turn: 1-indexed turn number to summarise.
+        max_length: Maximum characters to include from user/assistant content.
+
+    Returns:
+        Dict with keys: ``turn``, ``user_content``, ``assistant_content``,
+        ``tool_count``, ``message_count``.
+
+    Raises:
+        ValueError: If *turn* is out of range (1-based, must be <= max turns).
+    """
+    boundaries = get_turn_boundaries(messages)
+    max_turns = len(boundaries)
+    if turn < 1 or turn > max_turns:
+        raise ValueError(f"Turn {turn} out of range (1-{max_turns})")
+
+    start_idx = boundaries[turn - 1]
+    end_idx = boundaries[turn] if turn < max_turns else len(messages)
+    turn_messages = messages[start_idx:end_idx]
+
+    user_content = ""
+    assistant_content = ""
+    tool_count = 0
+
+    for msg in turn_messages:
+        role = msg.get("role")
+        content = msg.get("content", "")
+
+        if role == "user":
+            if isinstance(content, str):
+                user_content = content[:max_length]
+                if len(content) > max_length:
+                    user_content += "..."
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict) and block.get("type") == "text":
+                        user_content = block.get("text", "")[:max_length]
+                        break
+
+        elif role == "assistant":
+            if isinstance(content, str):
+                if not assistant_content:
+                    assistant_content = content[:max_length]
+                    if len(content) > max_length:
+                        assistant_content += "..."
+            elif isinstance(content, list):
+                for block in content:
+                    if isinstance(block, dict):
+                        if block.get("type") == "text" and not assistant_content:
+                            assistant_content = block.get("text", "")[:max_length]
+                        elif block.get("type") == "tool_use":
+                            tool_count += 1
+
+            if "tool_calls" in msg:
+                tool_count += len(msg["tool_calls"])
+
+    return {
+        "turn": turn,
+        "user_content": user_content,
+        "assistant_content": assistant_content,
+        "tool_count": tool_count,
+        "message_count": len(turn_messages),
+    }
+
+
 def find_orphaned_tool_calls(messages: list[dict[str, Any]]) -> list[str]:
     """Find tool-call IDs that have no corresponding tool result.
 
